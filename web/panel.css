@@ -57,6 +57,31 @@
   .pjh-workspace .desktop-titlebar .header-right button.sm { padding-inline: 6px; }
 }
 
+.pjh-workspace .desktop-titlebar .update-badge {
+  color: #70f5dc;
+  background: #103630;
+  border: 1px solid #24776c;
+  font-size: 12px;
+  padding: 4px 7px;
+}
+.pjh-workspace .update-tip {
+  position: absolute;
+  z-index: 30;
+  bottom: 84px;
+  right: 16px;
+  width: 320px;
+  padding: 16px;
+  border: 1px solid #24776c;
+  border-radius: 12px;
+  background: #141e29;
+  box-shadow: 0 10px 36px #0007;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.pjh-workspace .update-tip strong { color: #70f5dc; }
+.pjh-workspace .update-tip div { margin: 6px 0; max-height: 25vh; overflow: auto; white-space: pre-wrap; }
+.pjh-workspace .update-tip[hidden], .pjh-workspace .brand [hidden] { display: none; }
+
 /* Global ComfyUI Top-Bar Entry Button */
 .pjh3-topbar-group {
   display: inline-flex;
@@ -883,7 +908,8 @@
   background: rgba(255, 255, 255, 0.04);
   border-color: var(--line);
 }
-.pjh-workspace .row[aria-pressed="true"] {
+.pjh-workspace .row[aria-pressed="true"],
+.pjh-workspace button.queue-history-row[aria-pressed="true"] {
   background: var(--raised);
   border-color: var(--accent-border);
   box-shadow: inset 3px 0 0 var(--accent), var(--shadow-sm);
