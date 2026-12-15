@@ -53,3 +53,12 @@ export function uploadBundle(path, file, fields = {}, progress = () => {}) {
         xhr.send(form);
     });
 }
+
+export function triggerDownload(url) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+}
