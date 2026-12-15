@@ -69,6 +69,37 @@ export function filePicker(accept, multiple, callback) {
     input.click();
 }
 
+// Bind file input to one active region. Internal tile sorting never carries Files.
+export function mediaUploader(region, trigger, kind, receive, {multiple = true, sorting = () => false} = {}) {
+    const image = kind === "image";
+    trigger.addEventListener("click", () => filePicker(kind + "/*", multiple, receive));
+    region.addEventListener("dragover", event => {
+        if (sorting() || !event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        region.classList.add("drag-active");
+    });
+    region.addEventListener("dragleave", event => {
+        if (!region.contains(event.relatedTarget)) region.classList.remove("drag-active");
+    });
+    region.addEventListener("drop", event => {
+        region.classList.remove("drag-active");
+        if (sorting() || !event.dataTransfer.files.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        receive([...event.dataTransfer.files]);
+    });
+    if (!image) return;
+    region.tabIndex = 0;
+    trigger.title = "点击选图、拖入图片，或聚焦此区域后按 Ctrl+V 粘贴";
+    region.onpaste = event => {
+        const files = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith("image/"));
+        if (!files.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        receive(files);
+    };
+}
+
 export function group(title, ...children) {
     return el("section", {class: "group"},
         el("div", {class: "group-head"}, el("h3", {}, title)),
