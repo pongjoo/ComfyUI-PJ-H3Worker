@@ -167,30 +167,38 @@ export function promptCopyButton(label, getText) {
 export function confirmDialog(title, message, action, inputValue, opts = {}) {
     return new Promise(resolve => {
         const input = inputValue === undefined ? null : el("input", {
-            value: inputValue, required: true, "aria-label": title, placeholder: opts.placeholder || ""
+            value: inputValue, required: !opts.allowEmpty, maxLength: opts.maxLength, "aria-label": title, placeholder: opts.placeholder || ""
         });
-        const dialog = el("dialog", {class: "pjh-small pjh-confirm"});
+        const dialog = el("dialog", {class: "pjh-small pjh-confirm", "aria-label": input ? title + "对话框" : title});
         const finish = value => { dialog.close(); dialog.remove(); resolve(value); };
         const submitCls = opts.danger ? "danger" : "primary";
         const form = el("form", {onsubmit: e => {
             e.preventDefault();
-            if (!input || input.value.trim()) finish(input ? input.value.trim() : true);
+            if (!input || opts.allowEmpty || input.value.trim()) finish(input ? input.value.trim() : true);
         }},
         el("div", {class: "dialog-head"},
             el("h2", {}, title),
             button(icon("x"), () => finish(null), "icon-btn", {"aria-label": "关闭"})),
         message ? el("p", {class: "dialog-desc"}, message) : null,
         input,
+        opts.extra,
         el("div", {class: "actions"},
             opts.notice ? null : button("取消", () => finish(null)),
-            el("button", {class: submitCls, type: "submit"}, action)));
+            el("button", {class: submitCls, type: "submit"}, action?.trim() || (opts.danger ? "确认删除" : "确定"))));
         dialog.append(form);
         dialog.oncancel = e => { e.preventDefault(); finish(null); };
         document.body.append(dialog);
         dialog.showModal();
-        (input || form.querySelector("button[type=submit]")).focus();
+        (input || form.querySelector(opts.focusCancel || opts.danger ? ".actions button" : "button[type=submit]")).focus();
         input?.select();
     });
+}
+
+export function confirmCost(title, detail, action, options) {
+    if (options?.module) return import("./costs.js").then(m => m.confirmEstimate(title, detail, action, options));
+    return confirmDialog(title + " · 费用确认",
+        detail + "\n\n可能产生费用，实际金额以服务商计费为准。取消不会发送请求。",
+        action, undefined, {focusCancel: true});
 }
 
 export function openMediaLightbox(items, startId) {

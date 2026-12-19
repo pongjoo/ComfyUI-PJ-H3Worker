@@ -54,10 +54,10 @@ export function uploadBundle(path, file, fields = {}, progress = () => {}) {
     });
 }
 
-export function triggerDownload(url) {
+export function triggerDownload(url, filename = "") {
     const link = document.createElement("a");
     link.href = url;
-    link.download = "";
+    link.download = filename;
     document.body.append(link);
     link.click();
     link.remove();

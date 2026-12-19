@@ -134,7 +134,7 @@ class WorkflowRegistry:
         for owner in [state["settings"], *(state.get("workers") or {}).values()]:
             if preset_id in (owner.get("workflowSlots") or {}).values():
                 owner["workflowSlots"] = {role: pid for role, pid in owner["workflowSlots"].items() if pid != preset_id}
-        used_wfs = set()
+        used_wfs = {wid for row in state.get("coldBatches", {}).values() for wid in row["workflowIds"]}
         for col in ("batches", "cards", "presets"):
             for item in state.get(col, {}).values():
                 used_wfs.update((item.get("stage1WorkflowId"), item.get("stage2WorkflowId")))
@@ -648,7 +648,7 @@ class WorkflowRegistry:
                         metadata_updated += 1
         # Clean up replaced workflow entries no longer referenced anywhere
         if obsolete_wfs:
-            used_wfs = set()
+            used_wfs = {wid for row in state.get("coldBatches", {}).values() for wid in row["workflowIds"]}
             for col in ("batches", "cards", "presets"):
                 for item in state.get(col, {}).values():
                     used_wfs.update((item.get("stage1WorkflowId"), item.get("stage2WorkflowId")))
