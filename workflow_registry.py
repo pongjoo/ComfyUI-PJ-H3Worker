@@ -6,7 +6,10 @@ import time
 
 from .storage import BatchError, uid
 from .workflow import detect_purpose, normalize_purpose, normalize_workflow
-from .workflow_push import WORKFLOW_SLOTS, binding_status, preset_bundle_sha256, publication_revision, retire_old_bindings, source_time as parse_source_time
+from .workflow_push import (
+    PUBLISHED_SLOTS as WORKFLOW_SLOTS, binding_status,
+    preset_bundle_sha256, publication_revision, retire_old_bindings, source_time as parse_source_time,
+)
 
 
 STAGES = {1: "stage1", 2: "stage2"}
@@ -77,7 +80,7 @@ def workflow_selection(state, body):
 
 def worker_workflow_slots(state, value, worker_id):
     if not isinstance(value, dict) or value.keys() - WORKFLOW_SLOTS.keys():
-        raise BatchError("工作流绑定仅支持参考生视频和视频编辑。")
+        raise BatchError("工作流绑定用途不受支持。")
     slots = {}
     for purpose, preset_id in value.items():
         if not preset_id:
@@ -88,7 +91,7 @@ def worker_workflow_slots(state, value, worker_id):
             raise BatchError(f"「{WORKFLOW_SLOTS[purpose]}」须绑定这台算力机的对应工作流。")
         slots[purpose] = preset_id
     if len(set(slots.values())) != len(slots):
-        raise BatchError("参考生视频和视频编辑需选择两套工作流。")
+        raise BatchError("不同用途需选择不同的工作流。")
     return slots
 
 
@@ -399,6 +402,7 @@ class WorkflowRegistry:
         clear_local_draft=False,
         full_source=False,
         pushed=False,
+        published_roles=None,
         initial_worker=None,
     ):
         if not isinstance(presets_list, list):
@@ -477,7 +481,7 @@ class WorkflowRegistry:
             entry_sha = preset_bundle_sha256(wf1, wf2)
             if source_worker_id and "sha256" in entry and entry["sha256"] != entry_sha:
                 raise BatchError(f"「{source_name}」工作流 SHA-256 校验失败。", status=422)
-            entry_purpose = entry.get("purpose") if entry.get("purpose") in ("generation", "edit", "general") else detect_purpose(wf1, wf2)
+            entry_purpose = entry.get("purpose") if entry.get("purpose") in (*WORKFLOW_SLOTS, "general") else detect_purpose(wf1, wf2)
             old_s1 = existing.get("stage1WorkflowId") if existing else None
             old_s2 = existing.get("stage2WorkflowId") if existing else None
             content_changed = not existing or entry_sha != preset_bundle_sha256(
@@ -614,23 +618,22 @@ class WorkflowRegistry:
                     raise BatchError(f"「{WORKFLOW_SLOTS[role]}」有多个默认方案，请检查算力机。")
                 workflow_slots[role] = touched[-1]["id"]
         if bind_local_slots:
-            if bind_local_slots == "partial":
-                if len(workflow_slots) != 1:
-                    raise BatchError("单项换绑需要指定一个工作流用途。")
-                slots = dict(state["settings"].get("workflowSlots") or {})
-                slots.update(workflow_slots)
-            else:
-                slots = workflow_slots
-            if (not slots or (bind_local_slots != "partial" and slots.keys() != WORKFLOW_SLOTS.keys())
-                    or len(set(slots.values())) != len(slots)):
-                raise BatchError("请分别选择参考生视频与视频编辑的工作流。")
+            if bind_local_slots == "partial" and len(workflow_slots) != 1:
+                raise BatchError("单项换绑需要指定一个工作流用途。")
+            if not workflow_slots or len(workflow_slots) != len(presets_list):
+                raise BatchError("请为每个工作流选择一个用途。")
+            # A legacy two-slot update must preserve an existing third binding.
+            slots = {**(state["settings"].get("workflowSlots") or {}), **workflow_slots}
             state["settings"]["workflowSlots"] = worker_workflow_slots(state, slots, None)
             state["settings"].setdefault("pendingWorkflowSlots", {}).update(workflow_slots)
         if source_worker_id in (state.get("workers") or {}):
             worker = state["workers"][source_worker_id]
-            if workflow_slots:
+            if workflow_slots or published_roles is not None:
                 current = worker.get("workflowSlots") or {}
-                merged = worker_workflow_slots(state, {**current, **workflow_slots}, source_worker_id)
+                selected = {**current, **workflow_slots}
+                if published_roles is not None:
+                    selected = {k:v for k,v in selected.items() if k in published_roles}
+                merged = worker_workflow_slots(state, selected, source_worker_id)
                 if merged != current:
                     metadata_updated += 1
                 worker["workflowSlots"] = merged

@@ -72,7 +72,7 @@ def identifier(value):
 
 
 VIDEO_LOADERS = {"VHS_LoadVideoFFmpeg", "VHS_LoadVideo", "VHS_LoadVideoPath", "VHS_LoadVideoFFmpegPath", "LoadVideo"}
-PURPOSES = ("generation", "edit", "general")
+PURPOSES = ("generation", "long", "edit", "general")
 
 
 def normalize_purpose(value):

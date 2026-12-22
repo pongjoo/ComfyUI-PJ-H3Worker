@@ -8,6 +8,8 @@ from .storage import BatchError
 
 
 WORKFLOW_SLOTS = {"generation": "参考生视频", "edit": "视频编辑"}
+# Older Tela snapshots iterate WORKFLOW_SLOTS to produce the two-slot wire format.
+PUBLISHED_SLOTS = {"generation":"常规适配", "long":"长视频", "edit":"物体替换"}
 
 
 def preset_bundle_sha256(stage1_wf, stage2_wf=None):
@@ -36,8 +38,8 @@ def source_time(value):
 
 
 def verify_publication(entries, revision):
-    if not isinstance(entries, list) or len(entries) > len(WORKFLOW_SLOTS):
-        raise BatchError("每台算力机只能推送参考生视频、视频编辑两种用途。")
+    if not isinstance(entries, list) or len(entries) > len(PUBLISHED_SLOTS):
+        raise BatchError("每台算力机最多推送常规适配、长视频、物体替换三种用途。")
     if publication_revision(entries) != revision:
         raise BatchError("工作流推送 SHA-256 校验失败，请在算力机重新推送。", status=422)
     roles, ids = set(), set()
@@ -45,7 +47,7 @@ def verify_publication(entries, revision):
         if not isinstance(entry, dict):
             raise BatchError("工作流推送格式无效。")
         role, pid = entry.get("workflowSlot"), entry.get("remoteId")
-        if (not isinstance(role, str) or role not in WORKFLOW_SLOTS or role != entry.get("purpose")
+        if (not isinstance(role, str) or role not in PUBLISHED_SLOTS or role != entry.get("purpose")
                 or role in roles or not isinstance(pid, str) or not pid or pid in ids):
             raise BatchError("工作流与用途不匹配或重复。")
         roles.add(role)
@@ -53,7 +55,7 @@ def verify_publication(entries, revision):
         if (not isinstance(entry.get("stage1"), dict)
                 or entry.get("stage2") is not None and not isinstance(entry["stage2"], dict)
                 or entry.get("sha256") != preset_bundle_sha256(entry["stage1"], entry.get("stage2"))):
-            raise BatchError(f"「{WORKFLOW_SLOTS[role]}」工作流 SHA-256 校验失败。", status=422)
+            raise BatchError(f"「{PUBLISHED_SLOTS[role]}」工作流 SHA-256 校验失败。", status=422)
         source_time(entry.get("workflowUpdatedAt"))
         source_time(entry.get("pushedAt"))
 
@@ -74,7 +76,7 @@ def newer_publications(state, worker, entries):
         if previous_at:
             incoming, previous = source_time(entry["pushedAt"]), source_time(previous_at)
             if incoming < previous:
-                raise BatchError(f"「{WORKFLOW_SLOTS[role]}」推送时间早于中控版本，已保留最新工作流。", status=409)
+                raise BatchError(f"「{PUBLISHED_SLOTS[role]}」推送时间早于中控版本，已保留最新工作流。", status=409)
             if incoming == previous:
                 if current.get("publicationHash") != publication_revision([entry]):
                     raise BatchError("同一推送时间的工作流内容不一致，请重新推送。", status=409)

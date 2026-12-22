@@ -1,7 +1,7 @@
 import {el, setChildren, button, field, select, badge, copyText, confirmDialog} from "./controls.js";
 import {icon} from "./icons.js";
 import {request} from "./client.js";
-import {PRODUCTION_WORKFLOW_OPTIONS, readProductionWorkflow, saveProductionWorkflows, workflowStages, syncLabel} from "./workflows.js";
+import {PRODUCTION_WORKFLOW_OPTIONS, readProductionWorkflow, registeredProfiles, saveProductionWorkflows, workflowStages, syncLabel} from "./workflows.js";
 
 export const CODE_PREFIX = "PJH3_WORKER::";
 
@@ -15,8 +15,11 @@ export function renderRegistration(body, {app, data, gpuInfo, savedWorkflows, re
     const slotFields = PRODUCTION_WORKFLOW_OPTIONS.map(([role, label]) => {
         const previous = data.presets?.find(p => p.id === data.settings?.workflowSlots?.[role]);
         const path = previous?.workflowFile?.replace(/^workflows\//, "");
-        if (!Object.hasOwn(slots, role) || !savedWorkflows.includes(slots[role])) {
-            slots[role] = savedWorkflows.includes(path) ? path : "";
+        const profiles = registeredProfiles(data.presets, role);
+        const choices = [...profiles].map(([file, p]) => [file, "本机预设 · " + p.name]);
+        const available = file => profiles.has(file) || savedWorkflows.includes(file);
+        if (!Object.hasOwn(slots, role) || !available(slots[role])) {
+            slots[role] = available(path) ? path : "";
         }
         const capability = el("span", {role: "status", class: "inline-actions"});
         const describe = (p, prefix) => setChildren(capability,
@@ -50,7 +53,7 @@ export function renderRegistration(body, {app, data, gpuInfo, savedWorkflows, re
             inspect(slots[role] || "");
         }
         const picker = select([["", previous ? "保留方案 · " + previous.name : "从 ComfyUI 工作流库选择"],
-            ...savedWorkflows.map(file => [file, file.replace(/(?:\.app)?\.json$/i, "")])], slots[role] || "", inspect, {"aria-label": label});
+            ...choices, ...savedWorkflows.map(file => [file, file.replace(/(?:\.app)?\.json$/i, "")])], slots[role] || "", inspect, {"aria-label": label});
         const confirmRebind = preset => {
             const {stage1, stage2} = preset;
             const images = stage1.bindings.filter(b => b.source === "image").sort((a, b) => a.index - b.index);
@@ -88,7 +91,7 @@ export function renderRegistration(body, {app, data, gpuInfo, savedWorkflows, re
     const workflowCard = el("div", {class: "worker-panel-card"},
         el("div", {class: "worker-card-head"}, el("strong", {}, "按用途选择工作流"),
             el("small", {}, "首次选择后直接复制接入码。换绑请先保存此用途，再推送到中控。")),
-        el("div", {class: "fields-grid-2"}, ...slotFields));
+        el("div", {class: "worker-flow-slots"}, ...slotFields));
     async function saveSelectedWorkflows() {
         const selected = Object.fromEntries(Object.entries(slots).filter(([, file]) => file));
         const count = Object.keys(selected).length;

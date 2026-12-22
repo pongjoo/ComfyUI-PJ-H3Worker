@@ -9,10 +9,10 @@ const refTypes = new Set(["PJ_H3WindowReference", "MiniMaxH3ReferenceToVideo", "
 const videoLoaderTypes = new Set(["VHS_LoadVideoFFmpeg", "VHS_LoadVideo", "VHS_LoadVideoPath", "VHS_LoadVideoFFmpegPath", "LoadVideo"]);
 const title = (id, n) => `#${id} · ${n._meta?.title || n.class_type}`;
 
-const PURPOSE_LABELS = {generation: "参考生视频", edit: "视频编辑", general: "通用"};
-const PURPOSE_TONE = {generation: "info", edit: "stage2", general: "neutral"};
+const PURPOSE_LABELS = {generation: "参考生视频", long: "长视频", edit: "视频编辑", general: "通用"};
+const PURPOSE_TONE = {generation: "info", long:"info", edit: "stage2", general: "neutral"};
 const PURPOSE_OPTIONS = Object.entries(PURPOSE_LABELS);
-export const PRODUCTION_WORKFLOW_OPTIONS = PURPOSE_OPTIONS.filter(([purpose]) => purpose !== "general");
+export const PRODUCTION_WORKFLOW_OPTIONS = [["generation", "常规适配"], ["long", "长视频"], ["edit", "物体替换"]];
 
 export function workflowPurposeInfo(purpose = "generation", workflowName = "") {
     const label = PURPOSE_LABELS[purpose] || "通用";
@@ -496,7 +496,7 @@ async function syncBoundFiles(app, savedFile, push) {
         if (!bound.size) throw Error("请先选择工作流并保存用途。");
     }
     const local = (state.presets || []).filter(p => !p.sourceWorkerId && p.sourceType !== "cloud" && (savedFile || bound.has(p.id)));
-    const files = await savedComfyWorkflows();
+    const files = [...await savedComfyWorkflows(), ...registeredProfiles(state.presets).keys()];
     const messages = [];
     let failed = false;
     for (const p of local) {
@@ -599,6 +599,16 @@ export async function savedComfyWorkflows() {
         .sort((a, b) => a.localeCompare(b, "zh-CN"));
 }
 
+// These two-stage graphs live in the worker registry. Never open the canvas
+// or compile a stale on-disk workflow when pushing a registered snapshot.
+export function registeredProfiles(presets = [], purpose) {
+    return new Map(presets.filter(p => !p.sourceWorkerId && p.sourceType !== "cloud"
+        && p.workflowFile?.startsWith("workflows/@PJ-Tela/") && p.stage1WorkflowId && p.stage2WorkflowId
+        && (!purpose || p.purpose === purpose || (["generation","long"].includes(purpose)
+            && ["generation","long"].includes(p.purpose))))
+        .map(p => [p.workflowFile.slice("workflows/".length), p]));
+}
+
 function appendSecondSeeds(graph, settings, detectedSeeds) {
     const first = upstreamNodes(graph, [[settings.latent, settings.port]]);
     const added = detectedSeeds.filter(id => !first.includes(id));
@@ -607,6 +617,14 @@ function appendSecondSeeds(graph, settings, detectedSeeds) {
 
 export async function readProductionWorkflow(app, purpose, file, savedPresets) {
     const workflowFile = "workflows/" + file;
+    if (file.startsWith("@PJ-Tela/")) {
+        const profile = registeredProfiles(savedPresets, purpose).get(file);
+        if (!profile) throw Error("这个本地预设已移除或用途不匹配，请重新选择。");
+        const [stage1, stage2] = await Promise.all([profile.stage1WorkflowId, profile.stage2WorkflowId]
+            .map(id => request("/workflows/" + id)));
+        if (stage1?.stage !== 1 || stage2?.stage !== 2) throw Error("本地预设缺少一采或二采。");
+        return {name: profile.name, purpose, workflowSlot: purpose, workflowFile, stage1, stage2};
+    }
     const graph = await readSavedWorkflowPrompt(app, workflowFile);
     const name = cleanWorkflowName(file);
     const local = savedPresets.filter(p => p.sourceType !== "cloud");
@@ -648,11 +666,15 @@ export async function readProductionWorkflow(app, purpose, file, savedPresets) {
 
 export async function saveProductionWorkflows(app, paths, {partial = false, confirmRebind} = {}) {
     const choices = Object.entries(paths).filter(([purpose]) => PRODUCTION_WORKFLOW_OPTIONS.some(([role]) => role === purpose));
-    if (!app?.rootGraph || !app.graphToPrompt || choices.length !== (partial ? 1 : 2) || choices.some(([, path]) => !path)) {
+    if (!app?.rootGraph || !app.graphToPrompt || !choices.length || choices.length !== Object.keys(paths).length
+            || (partial && choices.length !== 1) || choices.some(([, path]) => !path)) {
         throw Error("请至少选择一个用途的已保存工作流。");
     }
-    if (!partial && paths.generation === paths.edit) throw Error("两个用途请选择不同的工作流，只用一项时另一项留空。");
+    if (new Set(choices.map(([,path])=>path)).size !== choices.length) throw Error("不同用途请选择不同的工作流，未使用的用途留空。");
     const rebind = partial && confirmRebind;
+    if (rebind && choices.some(([, file]) => file.startsWith("@PJ-Tela/"))) {
+        throw Error("本地预设已经包含两阶段映射，直接点「保存此用途」。");
+    }
     const savedPresets = rebind ? [] : (await request("/state")).presets;
     const presets = [];
     for (const [purpose, file] of choices) presets.push(await readProductionWorkflow(app, purpose, file, savedPresets));
